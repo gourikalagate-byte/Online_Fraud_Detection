@@ -3,11 +3,15 @@ import os
 import requests
 import streamlit as st
 
+<<<<<<< HEAD
 # API URL from environment variable
 API_URL = os.getenv(
     "API_URL",
     "http://127.0.0.1:8000"
 ).rstrip("/")
+=======
+API_URL = "https://online-fraud-detection-e5ku.onrender.com/"
+>>>>>>> 8a7ef904b0013ccfeb384068d9ea310a307e8488
 
 # Page configuration
 st.set_page_config(
@@ -205,6 +209,7 @@ if submitted:
 
     except requests.exceptions.ConnectionError:
 
+<<<<<<< HEAD
         st.error("FastAPI backend is not connected.")
 
     except requests.exceptions.Timeout:
@@ -225,3 +230,7 @@ st.divider()
 st.caption(
     "UPI Fraud Detection | Machine Learning Project"
 )
+=======
+        except requests.exceptions.RequestException as e:
+            st.error(f"Request failed: {e}")
+>>>>>>> 8a7ef904b0013ccfeb384068d9ea310a307e8488
