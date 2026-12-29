@@ -1,289 +1,227 @@
-import streamlit as st
+
+import os
 import requests
+import streamlit as st
 
-API_URL = "http://127.0.0.1:8000/predict"
+# API URL from environment variable
+API_URL = os.getenv(
+    "API_URL",
+    "http://127.0.0.1:8000"
+).rstrip("/")
 
+# Page configuration
 st.set_page_config(
-    page_title="UPI Fraud Detector",
-    page_icon="🛡️",
-    layout="wide",
+    page_title="UPI Fraud Detection",
+    page_icon="💳",
+    layout="centered"
 )
 
-# Custom styling
+# Custom CSS
 st.markdown("""
 <style>
-.main {
-    background-color: #f5f7fb;
+.stApp {
+    background-color: #f4f7fc;
 }
-.title {
-    font-size: 34px;
-    font-weight: 800;
-    color: #17365d;
+
+h1 {
+    color: #174ea6;
+    text-align: center;
 }
+
 .subtitle {
-    color: #64748b;
-    font-size: 16px;
-}
-.result-card {
-    padding: 22px;
-    border-radius: 14px;
-    background-color: #e8f5e9;
     text-align: center;
+    color: gray;
 }
-.fraud-card {
-    padding: 22px;
-    border-radius: 14px;
-    background-color: #ffebee;
+
+.result-box {
+    padding: 20px;
+    border-radius: 12px;
     text-align: center;
+    background: white;
 }
 </style>
 """, unsafe_allow_html=True)
 
 
 # Header
-st.markdown(
-    '<div class="title">🛡️ UPI Fraud Detector</div>',
-    unsafe_allow_html=True,
-)
+st.title("💳 UPI Fraud Detector")
 
 st.markdown(
-    '<div class="subtitle">AI-powered online payment fraud detection system</div>',
-    unsafe_allow_html=True,
+    '<p class="subtitle">Online Payment Fraud Detection System</p>',
+    unsafe_allow_html=True
 )
 
 st.divider()
 
-# Sidebar
-st.sidebar.title("🛡️ Fraud Detection")
-st.sidebar.info(
-    "Enter transaction details to check whether "
-    "a transaction is legitimate or potentially fraudulent."
-)
 
-st.sidebar.markdown("**Powered by Machine Learning**")
+# Backend health check
+try:
+    health = requests.get(
+        f"{API_URL}/health",
+        timeout=5
+    )
+
+    if health.ok and health.json().get("model_loaded"):
+        st.success("Backend Connected | Model Loaded")
+    else:
+        st.error("Backend is running, but model is not loaded.")
+
+except requests.exceptions.RequestException:
+    st.error("Cannot connect to FastAPI backend.")
 
 
-# Transaction form
-st.subheader("💳 Transaction Details")
+st.divider()
 
-with st.form("fraud_form"):
+st.subheader("Enter Transaction Details")
 
-    col1, col2 = st.columns(2)
 
-    with col1:
-        transaction_amount = st.number_input(
-            "Transaction Amount (₹)",
-            min_value=0.0,
-            value=5000.0,
-        )
+# Input form
+with st.form("transaction_form"):
 
-        account_balance = st.number_input(
-            "Account Balance (₹)",
-            min_value=0.0,
-            value=25000.0,
-        )
+    amount = st.number_input(
+        "Transaction Amount (₹)",
+        min_value=0.0,
+        value=100.0,
+        step=100.0
+    )
 
-        credit_score = st.number_input(
-            "Credit Score",
-            min_value=0,
-            max_value=1000,
-            value=700,
-        )
+    sender_id = st.number_input(
+        "Sender ID",
+        min_value=0,
+        value=2211,
+        step=1
+    )
 
-        has_loan = st.selectbox(
-            "Has Loan?",
-            options=[0, 1],
-            format_func=lambda x: "Yes" if x == 1 else "No",
-        )
+    receiver_id = st.number_input(
+        "Receiver ID",
+        min_value=0,
+        value=5795,
+        step=1
+    )
 
-        emi_amount = st.number_input(
-            "EMI Amount (₹)",
-            min_value=0.0,
-            value=0.0,
-        )
+    hour = st.number_input(
+        "Transaction Hour",
+        min_value=0,
+        max_value=23,
+        value=12
+    )
 
-        transaction_hour = st.slider(
-            "Transaction Hour",
-            min_value=0,
-            max_value=23,
-            value=12,
-        )
+    location = st.selectbox(
+        "Location",
+        [
+            "Delhi",
+            "Mumbai",
+            "Bangalore",
+            "Chennai",
+            "Kolkata",
+            "Hyderabad",
+            "Unknown",
+            "Foreign"
+        ]
+    )
 
-        account_type = st.selectbox(
-            "Account Type",
-            [
-                "Savings", "Current", "Salary",
-                "NRI", "Fixed Deposit"
-            ],
-        )
-
-        transaction_type = st.selectbox(
-            "Transaction Type",
-            [
-                "UPI", "IMPS", "NEFT", "POS",
-                "ATM_Withdrawal", "Net_Banking",
-                "RTGS", "Auto_Debit", "Cheque",
-                "Credit_Card"
-            ],
-        )
-
-        transaction_direction = st.selectbox(
-            "Transaction Direction",
-            ["Debit", "Credit"],
-        )
-
-    with col2:
-        merchant_category = st.selectbox(
-            "Merchant Category",
-            [
-                "Retail", "Food & Dining", "E-Commerce",
-                "Travel", "Salary", "Peer Transfer",
-                "Utilities", "Healthcare", "Entertainment",
-                "Government", "Investment", "Education",
-                "Insurance", "Fuel", "Real Estate"
-            ],
-        )
-
-        state = st.selectbox(
-            "State",
-            [
-                "Maharashtra", "Karnataka", "Tamil Nadu",
-                "Delhi", "Gujarat", "Telangana",
-                "West Bengal", "Rajasthan", "UP", "Punjab"
-            ],
-        )
-
-        loan_type = st.selectbox(
-            "Loan Type",
-            [
-                None, "Personal", "Home", "Auto",
-                "Business", "Education", "Gold"
-            ],
-            format_func=lambda x: "Not Applicable" if x is None else x,
-        )
-
-        transaction_status = st.selectbox(
-            "Transaction Status",
-            ["Success", "Failed", "Reversed", "Pending"],
-        )
-
-        channel = st.selectbox(
-            "Transaction Channel",
-            [
-                "Mobile_App", "Web", "ATM",
-                "POS_Terminal", "Branch", "API"
-            ],
-        )
-
-        kyc_status = st.selectbox(
-            "KYC Status",
-            ["Verified", "Pending", "Expired"],
-        )
-
-    st.divider()
+    merchant_category = st.selectbox(
+        "Merchant Category",
+        [
+            "Travel",
+            "Food",
+            "Transfer",
+            "Shopping",
+            "Bills"
+        ]
+    )
 
     submitted = st.form_submit_button(
-        "🔍 Analyze Transaction",
-        use_container_width=True,
+        "Predict Fraud",
+        use_container_width=True
     )
 
 
 # Prediction
 if submitted:
 
-    data = {
-        "transaction_amount": transaction_amount,
-        "account_balance": account_balance,
-        "credit_score": credit_score,
-        "has_loan": has_loan,
-        "emi_amount": emi_amount,
-        "transaction_hour": transaction_hour,
-        "account_type": account_type,
-        "transaction_type": transaction_type,
-        "transaction_direction": transaction_direction,
-        "merchant_category": merchant_category,
-        "state": state,
-        "loan_type": loan_type,
-        "transaction_status": transaction_status,
-        "channel": channel,
-        "kyc_status": kyc_status,
+    payload = {
+        "amount": float(amount),
+        "sender_id": int(sender_id),
+        "receiver_id": int(receiver_id),
+        "hour": int(hour),
+        "location": location,
+        "merchant_category": merchant_category
     }
 
-    with st.spinner("Analyzing transaction..."):
+    try:
 
-        try:
+        with st.spinner("Analyzing transaction..."):
+
             response = requests.post(
-                API_URL,
-                json=data,
-                timeout=30,
+                f"{API_URL}/predict",
+                json=payload,
+                timeout=30
             )
 
             response.raise_for_status()
 
             result = response.json()
 
-            prediction = result["prediction"]
-            probability = result["fraud_probability"]
+        prediction = result["prediction"]
+        probability = float(result["fraud_probability"])
 
-            st.divider()
-            st.subheader("📊 Analysis Result")
+        st.divider()
 
-            col1, col2 = st.columns(2)
+        st.subheader("Prediction Result")
 
-            with col1:
-                st.metric(
-                    "Transaction Amount",
-                    f"₹{transaction_amount:,.2f}",
-                )
+        # Display actual model output
+        if prediction == 1:
 
-            with col2:
-                st.metric(
-                    "Fraud Probability",
-                    f"{probability * 100:.2f}%",
-                )
+            st.error("🚨 FRAUD TRANSACTION DETECTED")
 
-            if prediction == "Fraudulent":
+        else:
 
-                st.markdown(
-                    '<div class="fraud-card">'
-                    '<h2>⚠️ FRAUDULENT TRANSACTION</h2>'
-                    '<p>The model has classified this transaction as potentially fraudulent.</p>'
-                    '</div>',
-                    unsafe_allow_html=True,
-                )
+            st.success("✅ TRANSACTION IS NOT FRAUD")
 
-            else:
+        # Probability
+        st.metric(
+            "Fraud Probability",
+            f"{probability * 100:.2f}%"
+        )
 
-                st.markdown(
-                    '<div class="result-card">'
-                    '<h2>✅ LEGITIMATE TRANSACTION</h2>'
-                    '<p>The model has classified this transaction as legitimate.</p>'
-                    '</div>',
-                    unsafe_allow_html=True,
-                )
+        st.progress(
+            max(0.0, min(1.0, probability))
+        )
 
-            st.write("### Fraud Probability")
-            st.progress(float(probability))
+        st.write(
+            f"Model prediction: {prediction}"
+        )
 
-            st.caption(
-                "This is a machine learning prediction, "
-                "not a confirmed bank fraud determination."
-            )
+        # Input details
+        with st.expander("Transaction Details"):
 
-        except requests.exceptions.ConnectionError:
-            st.error(
-                "Cannot connect to FastAPI. "
-                "Please start the backend first."
-            )
+            st.json(payload)
 
-        except requests.exceptions.Timeout:
-            st.error("API request timed out. Please try again.")
+        # Raw API response for debugging
+        with st.expander("API Response"):
 
-        except requests.exceptions.HTTPError as e:
-            st.error(f"API error: {e.response.text}")
+            st.json(result)
 
-        except (ValueError, KeyError):
-            st.error("Invalid response received from the API.")
+    except requests.exceptions.ConnectionError:
 
-        except requests.exceptions.RequestException as e:
-            st.error(f"Request failed: {e}")
+        st.error("FastAPI backend is not connected.")
+
+    except requests.exceptions.Timeout:
+
+        st.error("Request timed out.")
+
+    except requests.exceptions.HTTPError as e:
+
+        st.error(f"API Error: {e.response.text}")
+
+    except Exception as e:
+
+        st.error(f"Error: {str(e)}")
+
+
+st.divider()
+
+st.caption(
+    "UPI Fraud Detection | Machine Learning Project"
+)

@@ -1,12 +1,6 @@
-numpy
+
+fastapi
+uvicorn
 pandas
 scikit-learn
 joblib
-mlflow
-fastapi
-uvicorn
-pydantic
-streamlit==1.46.1
-requests
-pytest
-httpx

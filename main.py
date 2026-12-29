@@ -1,147 +1,100 @@
+
 from contextlib import asynccontextmanager
-import logging
 from pathlib import Path
-from typing import Literal
+import os
 
 import joblib
 import pandas as pd
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
+
+MODEL_PATH = Path(__file__).with_name("model.joblib")
+
+model = None
 
 
-log = logging.getLogger(__name__)
-
-MODEL_PATH = Path(__file__).with_name("fraud-detection.joblib")
-
-
-AccountType = Literal[
-    "Savings", "Current", "Salary", "NRI", "Fixed Deposit"
-]
-
-TransactionType = Literal[
-    "UPI", "IMPS", "NEFT", "POS", "ATM_Withdrawal",
-    "Net_Banking", "RTGS", "Auto_Debit", "Cheque",
-    "Credit_Card"
-]
-
-Direction = Literal["Debit", "Credit"]
-
-MerchantCategory = Literal[
-    "Retail", "Food & Dining", "E-Commerce", "Travel",
-    "Salary", "Peer Transfer", "Utilities", "Healthcare",
-    "Entertainment", "Government", "Investment",
-    "Education", "Insurance", "Fuel", "Real Estate"
-]
-
-State = Literal[
-    "Maharashtra", "Karnataka", "Tamil Nadu", "Delhi",
-    "Gujarat", "Telangana", "West Bengal", "Rajasthan",
-    "UP", "Punjab"
-]
-
-LoanType = Literal[
-    "Personal", "Home", "Auto", "Business",
-    "Education", "Gold"
-]
-
-TransactionStatus = Literal[
-    "Success", "Failed", "Reversed", "Pending"
-]
-
-Channel = Literal[
-    "Mobile_App", "Web", "ATM", "POS_Terminal",
-    "Branch", "API"
-]
-
-KYCStatus = Literal["Verified", "Pending", "Expired"]
-
-
-class Features(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-        strict=True,
-        allow_inf_nan=False,
-    )
-
-    transaction_amount: float = Field(ge=0)
-    account_balance: float = Field(ge=0)
-    credit_score: int = Field(ge=0, le=1000)
-    has_loan: Literal[0, 1]
-    emi_amount: float = Field(ge=0)
-    transaction_hour: int = Field(ge=0, le=23)
-
-    account_type: AccountType
-    transaction_type: TransactionType
-    transaction_direction: Direction
-    merchant_category: MerchantCategory
-    state: State
-    loan_type: LoanType | None
-    transaction_status: TransactionStatus
-    channel: Channel
-    kyc_status: KYCStatus
-
-
-class Prediction(BaseModel):
-    prediction: Literal["Legitimate", "Fraudulent"]
-    fraud_probability: float = Field(ge=0, le=1)
+class Transaction(BaseModel):
+    amount: float = Field(ge=0)
+    sender_id: int = Field(ge=0)
+    receiver_id: int = Field(ge=0)
+    hour: int = Field(ge=0, le=23)
+    location: str
+    merchant_category: str
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.model = joblib.load(MODEL_PATH)
+    global model
+
+    if not MODEL_PATH.exists():
+        raise RuntimeError("Run train.py first")
+
+    model = joblib.load(MODEL_PATH)
+
     yield
+
+    model = None
 
 
 app = FastAPI(
     title="UPI Fraud Detection API",
-    description="Machine Learning based transaction fraud detection",
-    version="1.0.0",
-    lifespan=lifespan,
+    lifespan=lifespan
+)
+
+FRONTEND_ORIGIN = os.getenv(
+    "FRONTEND_ORIGIN",
+    "http://localhost:8080"
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_origins=[
+        x.strip() for x in FRONTEND_ORIGIN.split(",")
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"]
 )
-
-
-@app.get("/")
-def home():
-    return {"message": "UPI Fraud Detection API is running"}
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "model_loaded": model is not None
+    }
 
 
-@app.post("/predict", response_model=Prediction)
-def predict(features: Features) -> Prediction:
-    try:
-        frame = pd.DataFrame([features.model_dump()])
+@app.post("/predict")
+def predict(data: Transaction):
 
-        model = app.state.model
-
-        fraud_column = list(model.classes_).index(1)
-
-        score = float(
-            model.predict_proba(frame)[0, fraud_column]
-        )
-
-        result = "Fraudulent" if score >= 0.5 else "Legitimate"
-
-        return Prediction(
-            prediction=result,
-            fraud_probability=score,
-        )
-
-    except Exception:
-        log.exception("Fraud prediction failed")
+    if model is None:
         raise HTTPException(
-            status_code=500,
-            detail="Prediction unavailable",
+            status_code=503,
+            detail="Model not loaded"
+        )
+
+    try:
+        input_data = pd.DataFrame([
+            data.model_dump()
+        ])
+
+        prediction = int(model.predict(input_data)[0])
+
+        probability = float(
+            model.predict_proba(input_data)[0][1]
+        )
+
+        return {
+            "prediction": prediction,
+            "label": "Fraud" if prediction == 1 else "Not Fraud",
+            "fraud_probability": round(probability, 4)
+        }
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail=str(e)
         )
